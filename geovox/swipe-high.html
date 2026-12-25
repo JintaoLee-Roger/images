@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>seismic · geovox</title>
+  <!-- exported by geovox (MIT); contains three.js (MIT, https://threejs.org) -->
+  <style>
+    :root { --surface: #fff; --ink: #20272d; --muted: #58636e; --border: #dce2e7; --accent: #285d82; }
+    html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--ink); }
+    #canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    [hidden] { display: none !important; }
+    button, input, select { font: inherit; }
+    button, summary { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #settings-toggle, #comparison-links { position: absolute; top: 12px; z-index: 1; }
+    #settings-toggle { right: 12px; }
+    #comparison-links { left: 12px; display: flex; gap: 6px; }
+    .button { min-height: 32px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 5px;
+              background: var(--surface); color: var(--ink); font: inherit; text-decoration: none; }
+    .button:hover { background: #f0f4f7; }
+    #panel { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column;
+             width: min(292px, calc(100% - 24px)); max-height: calc(100% - 24px);
+             background: var(--surface); border: 1px solid var(--border); border-radius: 7px;
+             box-shadow: 0 4px 18px #1e29331a; z-index: 2; }
+    #panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+                    border-bottom: 1px solid var(--border); padding: 6px 10px; }
+    #panel-header h1 { margin: 0; font-size: 14px; }
+    .pane-overlay #panel { top: 44px; max-height: calc(100% - 56px); }
+    #panel-content { overflow: auto; overscroll-behavior: contain; }
+    .section + .section { border-top: 1px solid var(--border); }
+    .section > summary { padding: 9px 12px; font-weight: 600; }
+    .section > summary:hover { background: #f5f7f8; }
+    .section-content { padding: 0 12px 10px; }
+    .muted { color: var(--muted); }
+    .head { font-weight: 600; overflow-wrap: anywhere; }
+    .row { display: flex; align-items: center; gap: 7px; margin: 5px 0; min-height: 23px; }
+    .layer + .layer { border-top: 1px solid var(--border); margin-top: 9px; padding-top: 8px; }
+    .sub { padding-left: 20px; }
+    .lbl { flex: 0 0 38px; color: var(--muted); }
+    #colorbar-panel .lbl, .sub .lbl { flex-basis: 54px; }
+    #help .muted + .muted { margin-top: 8px; }
+    #help .muted + .muted ~ .muted { margin-top: 0; }
+    .axis-name { flex-basis: 60px; overflow: hidden; text-overflow: ellipsis; }
+    .lbl.sel { color: #d97706; font-weight: 700; }
+    .drag { cursor: ew-resize; text-decoration: underline dotted; user-select: none; }
+    input[type=number] { width: 76px; min-width: 0; }
+    input[type=range], select { flex: 1; min-width: 0; }
+    #notice, #readout { position: absolute; left: 12px; max-width: calc(100% - 24px); border-radius: 5px;
+                        border: 1px solid var(--border); background: var(--surface); padding: 5px 8px; }
+    #notice { bottom: 12px; }
+    #readout { top: auto; bottom: 12px; pointer-events: none; font-variant-numeric: tabular-nums; }
+    #notice:not([hidden]) + #readout { bottom: 48px; }
+    #readout:empty, #readout span:empty { display: none; }
+    #colorbar { position: absolute; right: 24px; pointer-events: none; }
+    .pane-overlay:not(.swipe-right) #colorbar { display: none; }  /* grid view: no colorbar */
+    body:has(#panel:not([hidden])) #colorbar { right: calc(min(292px, 100% - 24px) + 36px); }
+    /* narrow window: beside the open panel the colorbar would cover the scene */
+    @media (max-width: 1100px) { body:has(#panel:not([hidden])) #colorbar { display: none; } }
+    #loading { position: absolute; right: 12px; bottom: 12px; max-width: calc(100% - 24px); border-radius: 5px;
+               border: 1px solid var(--border); background: var(--surface); padding: 5px 8px;
+               pointer-events: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+    #loading progress { width: 120px; height: 8px; vertical-align: middle; margin-left: 6px; }
+    #credit { position: absolute; right: 12px; bottom: 8px; font-size: 11px; color: #7d8790; pointer-events: none; }
+    #credit a { color: inherit; font-weight: 600; text-decoration: none; pointer-events: auto; }
+    #credit a:hover { text-decoration: underline; }
+    #credit:not([hidden]) ~ #loading { bottom: 32px; }
+    #readout span + span:not(:empty) { margin-left: 6px; }
+    /* swipe view: the pane shows only its left or right part, so its boxes go to that side */
+    .swipe-left #panel { left: 12px; right: auto; }
+    .swipe-left #loading { left: 12px; right: auto; bottom: 48px; }
+    .swipe-right :is(#notice, #readout) { left: auto; right: 12px; }
+    .swipe-right #loading { bottom: 48px; }
+    @media (pointer: coarse) {
+      .button, .section > summary { min-height: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <nav id="comparison-links" aria-label="Comparison views" hidden>
+    <a class="button" href="./compare.html?mode=grid">Compare views</a>
+  </nav>
+  <button id="settings-toggle" class="button" type="button" aria-controls="panel" aria-expanded="false" hidden>Settings</button>
+  <aside id="panel" aria-labelledby="panel-title" hidden>
+    <header id="panel-header">
+      <h1 id="panel-title">Settings</h1>
+      <button id="settings-close" class="button" type="button" aria-label="Close settings">Close</button>
+    </header>
+    <div id="panel-content"></div>
+  </aside>
+  <div id="notice" role="status">Connecting…</div>
+  <canvas id="colorbar" aria-label="Colorbar" hidden></canvas>
+  <div id="credit" hidden>Powered by <a href="https://github.com/JintaoLee-Roger/geovox" target="_blank" rel="noopener" title="geovox — 3D viewer by Jintao Li">geovox</a></div>
+  <div id="loading" role="status" hidden></div>
+  <div id="readout" hidden><span id="probe-readout"></span><span id="selection"></span></div>
+  <script type="application/json" id="gv:init">{"type": "init", "name": "seismic", "shape": [256, 256, 206], "origin": null, "pos": [20, 180, 140], "view": {"axis_scales": [1.0, 1.0, 1.0], "fov": 20.0, "bg": "#ffffff", "colorbar": "auto", "camera": {"azimuth": -50.0, "elevation": 34.0, "center": null, "distance": null}, "slice_visible": [true, true, true], "intersection_lines": true, "line_color": "#ffffff", "line_width": 1.5, "drag_mode": false, "full_res_drag": false, "selected_axis": 2, "lighting": {"ambient": 0.3, "diffuse": 0.7, "specular": 0.15, "shininess": 30.0, "color": "#ffffff", "fixed_direction": [-1.0, -2.0, 3.0], "headlight_direction": [-0.15, 0.25, 1.0]}, "antialias": true, "panel_open": false, "controls": true, "credit": true, "show_probe": false, "show_pick": true, "mesh_lighting": true, "mesh_dynamic_light": true, "remember_view": false, "axes": {"visible": false, "labels": "coordinate", "ticks": true, "titles": true, "badges": false, "outlines": false, "frame": false, "grid": true, "gizmo": true, "font_size": 12.0, "decimals": 0}, "clip": {"enabled": false, "x": null, "y": null, "z": null, "plane": false, "point": null, "normal": [1.0, 0.0, 0.0], "slices": true}, "volume": {}}, "slice_axes": [0, 1, 2], "slice_ids": ["slice-0", "slice-1", "slice-2"], "hidden_slices": [], "compression": "auto", "layers": [{"id": 0, "uid": "seismic#1", "scale": 0, "generation": 3, "name": "seismic", "title": "", "cmap": "gray", "clim": [-2.5, 2.5], "range": [-24.73211097717285, 25.970693588256836], "alpha": 1.0, "excpt": null, "overlay": false, "encoding": "u8", "rounded": false, "qlo": -4.95319420003891, "qscale": 0.03799137128807435, "visible": true, "interp": "linear", "classes": null, "preview": true, "translucent": false}], "cmaps": ["gray", "seismic", "Petrel", "bwp", "jet", "stratum", "Faults", "viridis"], "view_id": "export", "pane": "main", "comparison": false, "coordinates": [{"name": "x", "unit": "sample", "origin": 0.0, "step": 1.0}, {"name": "y", "unit": "sample", "origin": 0.0, "step": 1.0}, {"name": "z", "unit": "sample", "origin": 0.0, "step": 1.0}], "scene_base": null, "scene_log": [], "revision": 1, "instance": "5ea2ce52206a", "layout": "eafeea20c1be0133", "patch_fields": {"title": {"type": "string", "doc": "browser tab title"}, "camera": {"type": "object", "fields": {"center": {"type": "vector", "length": 3, "doc": "[x, y, z] the camera looks at, in sample indices"}, "azimuth": {"type": "number", "doc": "degrees"}, "elevation": {"type": "number", "min": -90, "max": 90, "doc": "degrees"}, "distance": {"type": "number", "min": 0.001, "max": 1000000000000.0, "nullable": true, "doc": "from the center, in rendered units; null: so that the scene fits into the window (around the middle of it, unless a center is given too)"}, "fov": {"type": "number", "min": 1, "max": 179, "doc": "vertical field of view, degrees"}, "axis_scales": {"type": "vector", "length": 3, "nonzero": true, "doc": "display stretch of x, y, z"}}}, "interaction": {"type": "object", "fields": {"intersection_lines": {"type": "boolean"}, "line_color": {"type": "color", "doc": "a color name or #rrggbb"}, "line_width": {"type": "number", "gt": 0, "doc": "pixels"}, "drag_mode": {"type": "boolean", "doc": "slices follow a left drag without Ctrl"}, "full_res_drag": {"type": "boolean", "doc": "wait for full-resolution slices while dragging"}, "selected_axis": {"type": "axis"}, "probe": {"type": "boolean", "doc": "hover probe readout"}, "pick": {"type": "boolean", "doc": "readout of the last click, bottom left (picking itself stays on)"}, "edl_strength": {"type": "number", "min": 0, "max": 100, "doc": "eye-dome lighting strength (default 1)"}}}, "axes": {"type": "object", "fields": {"visible": {"type": "boolean", "doc": "show the axes, with the parts below that are on"}, "labels": {"type": "enum", "values": ["coordinate", "index"], "doc": "numbers of ticks and slice badges: data coordinates or sample indices"}, "ticks": {"type": "boolean", "doc": "ticks and numbers on three outer edges of the volume box"}, "titles": {"type": "boolean", "doc": "axis names beside the ticks"}, "badges": {"type": "boolean", "doc": "a position label on each visible slice (off by default)"}, "outlines": {"type": "boolean", "doc": "slice borders in the axis colors (off by default)"}, "frame": {"type": "boolean", "doc": "the volume bounding box"}, "grid": {"type": "boolean", "doc": "grid lines on the back faces of the box, at the ticks"}, "gizmo": {"type": "boolean", "doc": "orientation widget, bottom left; click an axis to look along it"}, "font_size": {"type": "number", "min": 6, "max": 48, "doc": "CSS pixels"}, "decimals": {"type": "integer", "min": 0, "max": 6, "doc": "decimals of coordinates at least (default 0: as many as needed); sample numbers have none"}}}, "clip": {"type": "object", "fields": {"enabled": {"type": "boolean", "doc": "clip the scene: only what is inside the box and the plane is drawn"}, "x": {"type": "range", "nullable": true, "open": true, "doc": "[min, max] sample indices kept along x, null on a side: no limit there; null: no limit"}, "y": {"type": "range", "nullable": true, "open": true, "doc": "along y"}, "z": {"type": "range", "nullable": true, "open": true, "doc": "along z"}, "plane": {"type": "boolean", "doc": "also clip by a plane (point, normal)"}, "point": {"type": "vector", "length": 3, "nullable": true, "doc": "a point of the plane, sample indices; null: the center"}, "normal": {"type": "vector", "length": 3, "nonzero_any": true, "doc": "the side kept: where the normal points"}, "slices": {"type": "boolean", "doc": "clip the slices too (default true); objects are always clipped"}}}, "volume": {"type": "object", "fields": {"enabled": {"type": "boolean", "doc": "volume rendering: the layer drawn as a translucent cloud, ray marched, from every sample of the volume or of the clip box; an error when they do not fit on the graphics card"}, "layer": {"type": "string", "nullable": true, "doc": "the volume layer rendered (its cmap and clim); null: the base"}, "opacity": {"type": "range", "min": 0, "max": 1, "doc": "[t0, t1]: opacity ramps up from t0 to t1 of the clim range (0 = clim min, 1 = clim max), e.g. [0.7, 1] shows only high values"}, "symmetric": {"type": "boolean", "doc": "ramp on |value| around the middle of clim (seismic amplitude)"}, "invert": {"type": "boolean", "doc": "low values opaque instead of high"}, "density": {"type": "number", "gt": 0, "max": 100, "doc": "opacity per sample at the top of the ramp (default 0.1)"}, "steps": {"type": "number", "min": 0.25, "max": 8, "doc": "steps per sample along a ray (quality, default 1)"}}}, "slices": {"type": "list", "items": {"id": {"type": "string", "key": true, "doc": "slice id from the state, e.g. \"slice-2\""}, "axis": {"type": "axis", "key": true, "doc": "names the first slice of that axis when no id is given"}, "index": {"type": "integer", "doc": "sample index"}, "coordinate": {"type": "number", "doc": "data coordinate, instead of index"}, "visible": {"type": "boolean"}, "quality": {"type": "string", "readonly": true, "doc": "\"requested\" when the slice is shown at the resolution asked for"}, "factor": {"type": "integer", "readonly": true, "doc": "decimation of the slice shown"}}}, "layers": {"type": "list", "items": {"name": {"type": "string", "key": true, "doc": "volume layers are named; names are unique"}, "visible": {"type": "boolean"}, "alpha": {"type": "number", "min": 0, "max": 1}, "cmap": {"type": "colormap", "doc": "see capabilities()[\"colormaps\"]"}, "clim": {"type": "range", "doc": "[min, max] with min \u003c= max"}, "interp": {"type": "enum", "values": ["nearest", "linear"]}, "excpt": {"type": "enum", "values": [null, "min"], "doc": "\"min\": values \u003c= clim min are transparent"}, "kind": {"type": "string", "readonly": true, "doc": "volume, mask or rgba"}, "range": {"type": "range", "readonly": true, "doc": "value range of the layer"}, "encoding": {"type": "string", "readonly": true, "doc": ""}, "classes": {"type": "any", "readonly": true, "doc": "[[value, name], ...] of the classes the colorbar shows, or null"}}}, "objects": {"type": "list", "items": {"id": {"type": "string", "key": true}, "visible": {"type": "boolean", "doc": "a visible object is loaded if needed"}, "unload": {"type": "boolean", "doc": "release the loaded object (hides it)"}, "opacity": {"type": "number", "min": 0, "max": 1}, "size": {"type": "number", "gt": 0, "only": "points", "doc": "point size (in units)"}, "width": {"type": "number", "gt": 0, "only": "lines", "doc": "line width (in units)"}, "units": {"type": "enum", "values": ["pixels", "samples"], "only": "marks", "doc": "size / width in screen pixels (fixed on screen) or in samples of the first axis (scale with the view, e.g. to compare a well with a section up close)"}, "edl": {"type": "boolean", "only": "points", "doc": "eye-dome lighting: shade the points by depth differences to their neighbors on screen, to see the shape of a point cloud (opaque points)"}, "show_labels": {"type": "boolean", "only": "labeled", "doc": "draw the labels given with the points / lines (at each point, or the first vertex of each line)"}, "color": {"type": "vector", "length": 3, "min": 0, "max": 1, "only": "plain", "doc": "[r, g, b] in [0, 1]"}, "cmap": {"type": "colormap", "doc": "see capabilities()[\"colormaps\"]", "only": "values"}, "clim": {"type": "range", "doc": "[min, max] with min \u003c= max", "only": "values"}, "lighting": {"type": "boolean", "only": "mesh"}, "wireframe": {"type": "boolean", "only": "mesh", "doc": "draw only the triangle edges"}, "edges": {"type": "boolean", "only": "mesh", "doc": "triangle edges over the faces (show_edges)"}, "edge_color": {"type": "vector", "length": 3, "min": 0, "max": 1, "only": "mesh", "doc": "[r, g, b] of the edges"}, "interp": {"type": "enum", "values": ["nearest", "linear"], "only": "texture", "doc": "texture sampling: nearest keeps cells sharp"}, "dynamic_light": {"type": "boolean", "only": "mesh", "doc": "light follows the camera"}, "layers": {"type": "list", "items": {"name": {"type": "string", "key": true}, "visible": {"type": "boolean"}, "alpha": {"type": "number", "min": 0, "max": 1}, "cmap": {"type": "colormap", "doc": "see capabilities()[\"colormaps\"]"}, "clim": {"type": "range", "doc": "[min, max] with min \u003c= max"}}, "only": "mesh", "doc": "mesh value layers, by name"}, "labels": {"type": "integer", "readonly": true, "doc": "number of labels"}, "kind": {"type": "any", "readonly": true, "doc": ""}, "name": {"type": "any", "readonly": true, "doc": ""}, "count": {"type": "any", "readonly": true, "doc": ""}, "triangles": {"type": "any", "readonly": true, "doc": ""}, "per_face": {"type": "any", "readonly": true, "doc": ""}, "values": {"type": "any", "readonly": true, "doc": ""}, "channels": {"type": "any", "readonly": true, "doc": ""}, "loaded": {"type": "any", "readonly": true, "doc": ""}, "loading": {"type": "any", "readonly": true, "doc": ""}, "error": {"type": "any", "readonly": true, "doc": ""}, "nbytes": {"type": "any", "readonly": true, "doc": ""}, "version": {"type": "any", "readonly": true, "doc": ""}, "bounds": {"type": "any", "readonly": true, "doc": ""}}}, "colorbar": {"type": "string", "nullable": true, "doc": "a volume layer name or a value-colored object id; null or \"none\": no colorbar"}, "linked": {"type": "boolean", "page_only": true, "doc": "comparison page: link cameras and slices (one page only)"}, "revision": {"type": "integer", "readonly": true, "doc": "counts the changes of this page"}, "info": {"type": "object", "readonly": true, "doc": "view_id, pane, shape, axes, server revision"}, "selection": {"type": "object", "readonly": true, "doc": "the last pick"}, "pending": {"type": "object", "readonly": true, "doc": "what is still loading"}}, "geometry": [], "preview_factors": [1], "preview_box": [[0, 256], [0, 256], [0, 206]], "preview_target": 160, "stops": [[20, 75, 128, 180, 235], [20, 75, 128, 180, 235], [40, 68, 100, 140, 180]], "pick_events": false, "change_events": false}</script>
+<script type="text/plain" id="gv:files">data/</script>
+<script type="text/plain" id="gv:lut/0">pAAAAHsidHlwZSI6ICJsdXQiLCAibGF5ZXIiOiAwLCAiY21hcCI6ICJncmF5IiwgImF4aXMiOiBudWxsLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogMTAyNCwgImR0eXBlIjogInUxIiwgInNoYXBlIjogWzI1NiwgNF0sICJ6IjogZmFsc2V9XX0gICAgICAgAAAA/wEBAf8CAgL/AwMD/wQEBP8FBQX/BgYG/wcHB/8ICAj/CQkJ/woKCv8LCwv/DAwM/w0NDf8ODg7/Dw8P/xAQEP8RERH/EhIS/xMTE/8UFBT/FRUV/xYWFv8XFxf/GBgY/xkZGf8aGhr/Gxsb/xwcHP8dHR3/Hh4e/x8fH/8gICD/ISEh/yIiIv8jIyP/JCQk/yUlJf8mJib/Jycn/ygoKP8pKSn/Kioq/ysrK/8sLCz/LS0t/y4uLv8vLy//MDAw/zExMf8yMjL/MzMz/zQ0NP81NTX/NjY2/zc3N/84ODj/OTk5/zo6Ov87Ozv/PDw8/z09Pf8+Pj7/Pz8//0BAQP9BQUH/QkJC/0NDQ/9ERET/RUVF/0ZGRv9HR0f/SEhI/0lJSf9KSkr/S0tL/0xMTP9NTU3/Tk5O/09PT/9QUFD/UVFR/1JSUv9TU1P/VFRU/1VVVf9WVlb/V1dX/1hYWP9ZWVn/Wlpa/1tbW/9cXFz/XV1d/15eXv9fX1//YGBg/2FhYf9iYmL/Y2Nj/2RkZP9lZWX/ZmZm/2dnZ/9oaGj/aWlp/2pqav9ra2v/bGxs/21tbf9ubm7/b29v/3BwcP9xcXH/cnJy/3Nzc/90dHT/dXV1/3Z2dv93d3f/eHh4/3l5ef96enr/e3t7/3x8fP99fX3/fn5+/39/f/+AgID/gYGB/4KCgv+Dg4P/hISE/4WFhf+Ghob/h4eH/4iIiP+JiYn/ioqK/4uLi/+MjIz/jY2N/46Ojv+Pj4//kJCQ/5GRkf+SkpL/k5OT/5SUlP+VlZX/lpaW/5eXl/+YmJj/mZmZ/5qamv+bm5v/nJyc/52dnf+enp7/n5+f/6CgoP+hoaH/oqKi/6Ojo/+kpKT/paWl/6ampv+np6f/qKio/6mpqf+qqqr/q6ur/6ysrP+tra3/rq6u/6+vr/+wsLD/sbGx/7Kysv+zs7P/tLS0/7W1tf+2trb/t7e3/7i4uP+5ubn/urq6/7u7u/+8vLz/vb29/76+vv+/v7//wMDA/8HBwf/CwsL/w8PD/8TExP/FxcX/xsbG/8fHx//IyMj/ycnJ/8rKyv/Ly8v/zMzM/83Nzf/Ozs7/z8/P/9DQ0P/R0dH/0tLS/9PT0//U1NT/1dXV/9bW1v/X19f/2NjY/9nZ2f/a2tr/29vb/9zc3P/d3d3/3t7e/9/f3//g4OD/4eHh/+Li4v/j4+P/5OTk/+Xl5f/m5ub/5+fn/+jo6P/p6en/6urq/+vr6//s7Oz/7e3t/+7u7v/v7+//8PDw//Hx8f/y8vL/8/Pz//T09P/19fX/9vb2//f39//4+Pj/+fn5//r6+v/7+/v//Pz8//39/f/+/v7//////w==</script>
+<script type="text/plain" id="gv:preview/seismic">nAAAAHsidHlwZSI6ICJwcmV2aWV3IiwgInN0cmlkZSI6IDI1NiwgIm9yaWdpbiI6IFswLCAwLCAwXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDEsICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsxLCAxLCAxXSwgInoiOiBmYWxzZX1dfSAgIAAAAAAAAAAA</script>
+<script type="text/plain" id="gv:slice/0/20">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMCwgImluZGV4IjogMjAsICJzdGFnZSI6ICJmdWxsIiwgImZhY3RvciI6IDEsICJyb3cwIjogMCwgInJvd3NfdG90YWwiOiAyNTYsICJmaW5hbCI6IHRydWUsICJ3aW5kb3ciOiBudWxsLCAicmVhZF9tcyI6IDAsICJxIjogW1stNC45NTMxOTQyMDAwMzg5MSwgMC4wMzc5OTEzNzEyODgwNzQzNV1dLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogNDMxOTMsICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsyNTYsIDIwNl0sICJ6IjogdHJ1ZX1dfSAgIA== @e54c23203a5ac12195b3d9ca.bin</script>
+<script type="text/plain" id="gv:slice/0/75">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMCwgImluZGV4IjogNzUsICJzdGFnZSI6ICJmdWxsIiwgImZhY3RvciI6IDEsICJyb3cwIjogMCwgInJvd3NfdG90YWwiOiAyNTYsICJmaW5hbCI6IHRydWUsICJ3aW5kb3ciOiBudWxsLCAicmVhZF9tcyI6IDAsICJxIjogW1stNC45NTMxOTQyMDAwMzg5MSwgMC4wMzc5OTEzNzEyODgwNzQzNV1dLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogNDM0MzgsICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsyNTYsIDIwNl0sICJ6IjogdHJ1ZX1dfSAgIA== @11f18a389765670a0e5bab22.bin</script>
+<script type="text/plain" id="gv:slice/0/128">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMCwgImluZGV4IjogMTI4LCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQzNDQ1LCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyMDZdLCAieiI6IHRydWV9XX0gIA== @d665612af972be7bc8d72b4b.bin</script>
+<script type="text/plain" id="gv:slice/0/180">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMCwgImluZGV4IjogMTgwLCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQzOTI0LCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyMDZdLCAieiI6IHRydWV9XX0gIA== @d7f5fcd9de07558d94cb26aa.bin</script>
+<script type="text/plain" id="gv:slice/0/235">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMCwgImluZGV4IjogMjM1LCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQ0NDEyLCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyMDZdLCAieiI6IHRydWV9XX0gIA== @cf8173d976355f60dacf4466.bin</script>
+<script type="text/plain" id="gv:slice/1/20">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMSwgImluZGV4IjogMjAsICJzdGFnZSI6ICJmdWxsIiwgImZhY3RvciI6IDEsICJyb3cwIjogMCwgInJvd3NfdG90YWwiOiAyNTYsICJmaW5hbCI6IHRydWUsICJ3aW5kb3ciOiBudWxsLCAicmVhZF9tcyI6IDAsICJxIjogW1stNC45NTMxOTQyMDAwMzg5MSwgMC4wMzc5OTEzNzEyODgwNzQzNV1dLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogNDM2NzksICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsyNTYsIDIwNl0sICJ6IjogdHJ1ZX1dfSAgIA== @b3c2ceda1af49bd2ee41676b.bin</script>
+<script type="text/plain" id="gv:slice/1/75">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMSwgImluZGV4IjogNzUsICJzdGFnZSI6ICJmdWxsIiwgImZhY3RvciI6IDEsICJyb3cwIjogMCwgInJvd3NfdG90YWwiOiAyNTYsICJmaW5hbCI6IHRydWUsICJ3aW5kb3ciOiBudWxsLCAicmVhZF9tcyI6IDAsICJxIjogW1stNC45NTMxOTQyMDAwMzg5MSwgMC4wMzc5OTEzNzEyODgwNzQzNV1dLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogNDM1MzMsICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsyNTYsIDIwNl0sICJ6IjogdHJ1ZX1dfSAgIA== @7fa8e2f85e1de012e2eaad00.bin</script>
+<script type="text/plain" id="gv:slice/1/128">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMSwgImluZGV4IjogMTI4LCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQzNDEzLCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyMDZdLCAieiI6IHRydWV9XX0gIA== @174e0f2e356f9090d7e03612.bin</script>
+<script type="text/plain" id="gv:slice/1/180">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMSwgImluZGV4IjogMTgwLCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQzNzU0LCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyMDZdLCAieiI6IHRydWV9XX0gIA== @6c9f904683d13a4b61a9be70.bin</script>
+<script type="text/plain" id="gv:slice/1/235">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMSwgImluZGV4IjogMjM1LCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQzOTkyLCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyMDZdLCAieiI6IHRydWV9XX0gIA== @5188fe0726c7a3fdc4590bfe.bin</script>
+<script type="text/plain" id="gv:slice/2/40">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMiwgImluZGV4IjogNDAsICJzdGFnZSI6ICJmdWxsIiwgImZhY3RvciI6IDEsICJyb3cwIjogMCwgInJvd3NfdG90YWwiOiAyNTYsICJmaW5hbCI6IHRydWUsICJ3aW5kb3ciOiBudWxsLCAicmVhZF9tcyI6IDAsICJxIjogW1stNC45NTMxOTQyMDAwMzg5MSwgMC4wMzc5OTEzNzEyODgwNzQzNV1dLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogNDc3NzgsICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsyNTYsIDI1Nl0sICJ6IjogdHJ1ZX1dfSAgIA== @aa3c3a57274706f290934461.bin</script>
+<script type="text/plain" id="gv:slice/2/68">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMiwgImluZGV4IjogNjgsICJzdGFnZSI6ICJmdWxsIiwgImZhY3RvciI6IDEsICJyb3cwIjogMCwgInJvd3NfdG90YWwiOiAyNTYsICJmaW5hbCI6IHRydWUsICJ3aW5kb3ciOiBudWxsLCAicmVhZF9tcyI6IDAsICJxIjogW1stNC45NTMxOTQyMDAwMzg5MSwgMC4wMzc5OTEzNzEyODgwNzQzNV1dLCAicGFydHMiOiBbeyJsYXllciI6IDAsICJvZmZzZXQiOiAwLCAibmJ5dGVzIjogNDI1MjMsICJkdHlwZSI6ICJ1MSIsICJzaGFwZSI6IFsyNTYsIDI1Nl0sICJ6IjogdHJ1ZX1dfSAgIA== @f147b12f5d0cbde68aebebdd.bin</script>
+<script type="text/plain" id="gv:slice/2/100">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMiwgImluZGV4IjogMTAwLCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDM4NjY3LCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyNTZdLCAieiI6IHRydWV9XX0gIA== @64b6a638b80079d0f42c76ab.bin</script>
+<script type="text/plain" id="gv:slice/2/140">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMiwgImluZGV4IjogMTQwLCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQ2ODYzLCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyNTZdLCAieiI6IHRydWV9XX0gIA== @7befac42c353488830eb75c2.bin</script>
+<script type="text/plain" id="gv:slice/2/180">LAEAAHsidHlwZSI6ICJzbGljZSIsICJheGlzIjogMiwgImluZGV4IjogMTgwLCAic3RhZ2UiOiAiZnVsbCIsICJmYWN0b3IiOiAxLCAicm93MCI6IDAsICJyb3dzX3RvdGFsIjogMjU2LCAiZmluYWwiOiB0cnVlLCAid2luZG93IjogbnVsbCwgInJlYWRfbXMiOiAwLCAicSI6IFtbLTQuOTUzMTk0MjAwMDM4OTEsIDAuMDM3OTkxMzcxMjg4MDc0MzVdXSwgInBhcnRzIjogW3sibGF5ZXIiOiAwLCAib2Zmc2V0IjogMCwgIm5ieXRlcyI6IDQxOTU5LCAiZHR5cGUiOiAidTEiLCAic2hhcGUiOiBbMjU2LCAyNTZdLCAieiI6IHRydWV9XX0gIA== @50c87b0e1f531b23fb5ed970.bin</script>
+<script type="text/plain" id="gv:cmap/gray">AAAA/wEBAf8CAgL/AwMD/wQEBP8FBQX/BgYG/wcHB/8ICAj/CQkJ/woKCv8LCwv/DAwM/w0NDf8ODg7/Dw8P/xAQEP8RERH/EhIS/xMTE/8UFBT/FRUV/xYWFv8XFxf/GBgY/xkZGf8aGhr/Gxsb/xwcHP8dHR3/Hh4e/x8fH/8gICD/ISEh/yIiIv8jIyP/JCQk/yUlJf8mJib/Jycn/ygoKP8pKSn/Kioq/ysrK/8sLCz/LS0t/y4uLv8vLy//MDAw/zExMf8yMjL/MzMz/zQ0NP81NTX/NjY2/zc3N/84ODj/OTk5/zo6Ov87Ozv/PDw8/z09Pf8+Pj7/Pz8//0BAQP9BQUH/QkJC/0NDQ/9ERET/RUVF/0ZGRv9HR0f/SEhI/0lJSf9KSkr/S0tL/0xMTP9NTU3/Tk5O/09PT/9QUFD/UVFR/1JSUv9TU1P/VFRU/1VVVf9WVlb/V1dX/1hYWP9ZWVn/Wlpa/1tbW/9cXFz/XV1d/15eXv9fX1//YGBg/2FhYf9iYmL/Y2Nj/2RkZP9lZWX/ZmZm/2dnZ/9oaGj/aWlp/2pqav9ra2v/bGxs/21tbf9ubm7/b29v/3BwcP9xcXH/cnJy/3Nzc/90dHT/dXV1/3Z2dv93d3f/eHh4/3l5ef96enr/e3t7/3x8fP99fX3/fn5+/39/f/+AgID/gYGB/4KCgv+Dg4P/hISE/4WFhf+Ghob/h4eH/4iIiP+JiYn/ioqK/4uLi/+MjIz/jY2N/46Ojv+Pj4//kJCQ/5GRkf+SkpL/k5OT/5SUlP+VlZX/lpaW/5eXl/+YmJj/mZmZ/5qamv+bm5v/nJyc/52dnf+enp7/n5+f/6CgoP+hoaH/oqKi/6Ojo/+kpKT/paWl/6ampv+np6f/qKio/6mpqf+qqqr/q6ur/6ysrP+tra3/rq6u/6+vr/+wsLD/sbGx/7Kysv+zs7P/tLS0/7W1tf+2trb/t7e3/7i4uP+5ubn/urq6/7u7u/+8vLz/vb29/76+vv+/v7//wMDA/8HBwf/CwsL/w8PD/8TExP/FxcX/xsbG/8fHx//IyMj/ycnJ/8rKyv/Ly8v/zMzM/83Nzf/Ozs7/z8/P/9DQ0P/R0dH/0tLS/9PT0//U1NT/1dXV/9bW1v/X19f/2NjY/9nZ2f/a2tr/29vb/9zc3P/d3d3/3t7e/9/f3//g4OD/4eHh/+Li4v/j4+P/5OTk/+Xl5f/m5ub/5+fn/+jo6P/p6en/6urq/+vr6//s7Oz/7e3t/+7u7v/v7+//8PDw//Hx8f/y8vL/8/Pz//T09P/19fX/9vb2//f39//4+Pj/+fn5//r6+v/7+/v//Pz8//39/f/+/v7//////w==</script>
+<script type="text/plain" id="gv:cmap/stratum">/wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//gAD//4AA//+AAP//gAD//4AA//+AAP//gAD//4AA////AP///wD///8A////AP///wD///8A////AP///wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8AgAD/AIAA/wCAAP8AgAD/AIAA/wCAAP8AgAD/AIAA/wBAAP8AQAD/AEAA/wBAAP8AQAD/AEAA/wBAAP8AQAD/AP///wD///8A////AP///wD///8A////AP///wD///8AgP//AID//wCA//8AgP//AID//wCA//8AgP//AID//wAA//8AAP//AAD//wAA//8AAP//AAD//wAA//8AAP//AACg/wAAoP8AAKD/AACg/wAAoP8AAKD/AACg/wAAoP8AgMD/AIDA/wCAwP8AgMD/AIDA/wCAwP8AgMD/AIDA//+AgP//gID//4CA//+AgP//gID//4CA//+AgP//gID/gID//4CA//+AgP//gID//4CA//+AgP//gID//4CA//+AAP//gAD//4AA//+AAP//gAD//4AA//+AAP//gAD//4AAgP+AAID/gACA/4AAgP+AAID/gACA/4AAgP+AAID//4D///+A////gP///4D///+A////gP///4D///+A////AP///wD///8A////AP///wD///8A////AP///wD//4BAAP+AQAD/gEAA/4BAAP+AQAD/gEAA/4BAAP+AQAD/gICA/4CAgP+AgID/gICA/4CAgP+AgID/gICA/4CAgP/AwMD/wMDA/8DAwP/AwMD/wMDA/8DAwP/AwMD/wMDA/0AAQP9AAED/QABA/0AAQP9AAED/QABA/0AAQP9AAED/57oy/+e6Mv/nujL/57oy/+e6Mv/nujL/57oy/+e6Mv9xlZX/cZWV/3GVlf9xlZX/cZWV/3GVlf9xlZX/cZWV/4ZsfP+GbHz/hmx8/4ZsfP+GbHz/hmx8/4ZsfP+GbHz/t4tx/7eLcf+3i3H/t4tx/7eLcf+3i3H/t4tx/7eLcf+AgAD/gIAA/4CAAP+AgAD/gIAA/4CAAP+AgAD/gIAA/8C64P/AuuD/wLrg/8C64P/AuuD/wLrg/8C64P/AuuD/ntv8/57b/P+e2/z/ntv8/57b/P+e2/z/ntv8/57b/P+8Qj//vEI//7xCP/+8Qj//vEI//7xCP/+8Qj//vEI//+LZoP/i2aD/4tmg/+LZoP/i2aD/4tmg/+LZoP/i2aD/m/C//5vwv/+b8L//m/C//5vwv/+b8L//m/C//5vwv/+fyxv/n8sb/5/LG/+fyxv/n8sb/5/LG/+fyxv/n8sb/w==</script>
+<script type="text/plain" id="gv:cmap/bwp">QgeD/0EIhf9BCYf/QAqI/z8Liv8/DIz/PgyO/z0NkP89DpH/PA+T/zwQlf87EZf/OhKY/zoTmv85FJz/OBWe/zgWoP83FqH/Nhej/zYYpf81Gaf/NBqp/zQbqv8zHKz/Mx2u/zIesP8xH7H/MSCz/zAgtf8vIbf/LyK5/y4juv8tJLz/LSW+/ywmwP8rJ8L/KyjD/yopxf8qKsf/KSrJ/ygry/8oLMz/Jy3O/yYu0P8mL9L/JTDT/yQx1f8kMtf/IzPZ/yI02/8iNNz/ITXe/yE24P8gN+L/Hzjk/x855f8eOuf/HTvp/x086/8cPe3/Gz7u/xs+8P8aP/L/GUD0/xpC9f8dRPX/IEf1/yNJ9f8mS/X/KU72/yxQ9v8wU/b/M1X2/zZY9v85Wvb/PF32/z9f9v9CYvb/RWT3/0hn9/9Laff/T2v3/1Ju9/9VcPf/WHP3/1t19/9eePf/YXr4/2R9+P9nf/j/a4L4/26E+P9xh/j/dIn4/3eL+P96jvj/fZD5/4CT+f+Dlfn/hpj5/4qa+f+Nnfn/kJ/5/5Oi+f+WpPn/maf6/5yp+v+frPr/oq76/6aw+v+ps/r/rLX6/6+4+v+yuvr/tb37/7i/+/+7wvv/vsT7/8HH+//Fyfv/yMz7/8vO+//O0Pv/0dP8/9TV/P/X2Pz/2tr8/93d/P/f3fv/3tz6/93b+f/c2vf/29n2/9rY9P/a1/P/2dby/9jV8P/X0+//1tLu/9bR7P/V0Ov/1M/q/9PO6P/Szef/0czl/9HL5P/QyuP/z8jh/87H4P/Nxt//zMXd/8zE3P/Lw9v/ysLZ/8nB2P/IwNb/yL7V/8e91P/GvNL/xbvR/8S60P/Duc7/w7jN/8K3zP/Btsr/wLXJ/7+zx/++ssb/vrHF/72ww/+8r8L/u67B/7qtv/+6rL7/uau9/7ipu/+3qLr/tqe4/7Wmt/+1pbb/tKS0/7Ojs/+yorL/saGw/7Cgr/+wnq7/r52s/66cq/+tm6n/rJqo/6yZp/+rmKX/qpek/6mWo/+olKH/p5Og/6eSn/+mkZ3/pZCc/6SPmv+jjpn/oo2Y/6KMlv+hi5X/oImU/5+Ikv+eh5H/noaQ/52Fjv+chI3/m4OL/5qCiv+ZgYn/mX+H/5h+hv+XfYX/lnyD/5V7gv+UeoD/lHl//5N4fv+Sd3z/kXV7/5B0ev+Qc3j/j3J3/45xdv+NcHT/jG9z/4tucf+LbXD/imxv/4lqbf+IaWz/h2hr/4Znaf+GZmj/hWVn/4RkZf+DY2T/gmJi/4JgYf+BX2D/gF5e/39dXf9+XFz/fVta/31aWf98WVj/e1hW/3pXVf95VVP/eFRS/3hTUf93Uk//dlFO/w==</script>
+<script type="text/plain" id="gv:cmap/Faults">//////7+/v/+/v3//f38//38+//8+/r//Pv5//v6+P/6+ff/+vj2//n49f/59/T/+Pbz//j18v/39fH/9vTw//bz7//18u7/9fLt//Tx7P/08Ov/8/Dq//Lv6f/y7uj/8e3n//Ht5v/w7OX/8Ovk/+/q4//v6uL/7unh/+3o4P/t59//7Ofe/+zm3f/r5dz/6+Xb/+rk2v/p49n/6eLY/+ji1//o4db/5+DV/+ff1P/m39P/5d7S/+Xd0f/k3ND/5NzP/+Pbzv/j2s3/4trM/+HZy//h2Mr/4NfJ/+DXyP/f1sf/39XG/97Uxf/d1MT/3dPD/9zSwv/c0cH/29HA/9vQv//az77/2c69/9nOvP/Yzbv/2My6/9fMuf/Xy7j/1sq3/9XJtv/VybX/1Mi0/9THs//TxrL/08ax/9LFsP/SxK//0cOu/9DDrf/Qwqz/z8Gr/8/Aqv/OwKn/zr+o/82+p//Mvqb/zL2l/8u8pP/Lu6P/yrui/8q6of/JuaD/yLif/8i4nv/Ht53/x7ac/8a1m//GtZr/xbSZ/8a0kv/Hs4z/x7OF/8izf//Jsnj/yrJx/8uya//MsmT/zLFd/82xV//OsVD/z7BK/9CwQ//RsDz/0a82/9KvL//Tryj/1K8i/9WuG//WrhX/1q4O/9etB//YrQH/0awB/8uqAf/FqQH/v6gB/7mnAf+ypgH/rKQB/6ajAf+gogH/maEB/5OgAf+NngD/h50A/4CcAP96mwD/dJkA/26YAP9olwD/YZYA/1uVAP9VkwD/T5IA/0mRAP9IkAD/R48A/0aOAP9FjQD/RI0A/0OMAP9BiwD/QIoA/z+JAP8+iAD/PYcA/zyGAP87hgD/OoUA/zmEAP84gwD/N4IA/zaBAP81gAD/NH8A/zN/AP8yfgD/MX0A/y98AP8uewD/LXoA/yx5AP8reQD/KngA/yl3AP8odgD/J3UA/yZ0AP8lcwD/JHIA/yNyAP8icQD/IXAA/yBvAP8ebgD/HW0A/xxsAP8bawD/GmsA/xlqAP8YaQD/F2gA/xZnAP8VZgD/FGUA/xNkAP8SZAD/EWMA/xBiAP8PYQD/DmAA/wxfAP8LXgD/Cl0A/wldAP8IXAD/B1sA/wZaAP8FWQD/BFgA/wNXAP8CVwD/AVYA/wBVAf8AVgX/AFcK/wBXDv8AWBL/AFkX/wBZG/8AWh//AFsk/wBbKP8AXCz/AF0x/wBdNf8AXjr/AF8+/wBfQv8AYEf/AGFL/wBhT/8AYlT/AGNY/wBjXP8AZGH/AGVl/wBlaf8AZm7/AGdy/wBodv8AaHv/AGl//wBqg/8Aaoj/AGuM/wBskP8AbJX/AG2Z/wBunf8AbqL/AG+m/w==</script>
+<script type="text/plain" id="gv:cmap/seismic">AABM/wAAT/8AAFL/AABV/wAAWP8AAFr/AABd/wAAYP8AAGP/AABm/wAAaP8AAGv/AABu/wAAcf8AAHT/AAB2/wAAef8AAHz/AAB//wAAgv8AAIT/AACH/wAAiv8AAI3/AACQ/wAAkv8AAJX/AACY/wAAm/8AAJ7/AACg/wAAo/8AAKb/AACp/wAArP8AAK7/AACx/wAAtP8AALf/AAC6/wAAvP8AAL//AADC/wAAxf8AAMj/AADK/wAAzf8AAND/AADT/wAA1v8AANj/AADb/wAA3v8AAOH/AADk/wAA5v8AAOn/AADs/wAA7/8AAPL/AAD0/wAA9/8AAPr/AAD9/wEB//8FBf//CQn//w0N//8REf//FRX//xkZ//8dHf//ISH//yUl//8pKf//LS3//zEx//81Nf//OTn//z09//9BQf//RUX//0lJ//9NTf//UVH//1VV//9ZWf//XV3//2Fh//9lZf//aWn//21t//9xcf//dXX//3l5//99ff//gYH//4WF//+Jif//jY3//5GR//+Vlf//mZn//52d//+hof//paX//6mp//+trf//sbH//7W1//+5uf//vb3//8HB///Fxf//ycn//83N///R0f//1dX//9nZ///d3f//4eH//+Xl///p6f//7e3///Hx///19f//+fn///39/////f3///n5///19f//8fH//+3t///p6f//5eX//+Hh///d3f//2dn//9XV///R0f//zc3//8nJ///Fxf//wcH//729//+5uf//tbX//7Gx//+trf//qan//6Wl//+hof//nZ3//5mZ//+Vlf//kZH//42N//+Jif//hYX//4GB//99ff//eXn//3V1//9xcf//bW3//2lp//9lZf//YWH//11d//9ZWf//VVX//1FR//9NTf//SUn//0VF//9BQf//PT3//zk5//81Nf//MTH//y0t//8pKf//JSX//yEh//8dHf//GRn//xUV//8REf//DQ3//wkJ//8FBf//AQH//gAA//wAAP/6AAD/+AAA//YAAP/0AAD/8gAA//AAAP/uAAD/7AAA/+oAAP/oAAD/5gAA/+MAAP/iAAD/4AAA/94AAP/cAAD/2gAA/9gAAP/WAAD/0wAA/9IAAP/QAAD/zgAA/8wAAP/KAAD/yAAA/8YAAP/DAAD/wgAA/8AAAP++AAD/vAAA/7oAAP+4AAD/tgAA/7MAAP+yAAD/sAAA/64AAP+sAAD/qgAA/6gAAP+mAAD/owAA/6IAAP+gAAD/ngAA/5wAAP+aAAD/mAAA/5YAAP+TAAD/kgAA/5AAAP+OAAD/jAAA/4oAAP+IAAD/hgAA/4QAAP+CAAD/gAAA/w==</script>
+<script type="text/plain" id="gv:cmap/viridis">RAFU/0QCVv9FBFf/RQVZ/0YHWv9GCFz/Rgpd/0YLXv9HDWD/Rw5h/0cQY/9HEWT/RxNl/0gUZ/9IFmj/SBdp/0gYav9IGmz/SBtt/0gcbv9IHW//SB9w/0ggcf9IIXP/SCN0/0gkdf9IJXb/SCZ3/0goeP9IKXn/Ryp6/0csev9HLXv/Ry58/0cvff9GMH7/RjJ+/0Yzf/9GNID/RTWB/0U3gf9FOIL/RDmD/0Q6g/9EO4T/Qz2E/0M+hf9CP4X/QkCG/0JBhv9BQof/QUSH/0BFiP9ARoj/P0eI/z9Iif8+SYn/PkqJ/z5Miv89TYr/PU6K/zxPiv88UIv/O1GL/ztSi/86U4v/OlSM/zlVjP85Voz/OFiM/zhZjP83Woz/N1uN/zZcjf82XY3/NV6N/zVfjf80YI3/NGGN/zNijf8zY43/MmSO/zJljv8xZo7/MWeO/zFojv8waY7/MGqO/y9rjv8vbI7/Lm2O/y5ujv8ub47/LXCO/y1xjv8scY7/LHKO/yxzjv8rdI7/K3WO/yp2jv8qd47/KniO/yl5jv8peo7/KXuO/yh8jv8ofY7/J36O/yd/jv8ngI7/JoGO/yaCjv8mgo7/JYOO/yWEjv8lhY7/JIaO/ySHjv8jiI7/I4mO/yOKjf8ii43/IoyN/yKNjf8hjo3/IY+N/yGQjf8hkYz/IJKM/yCSjP8gk4z/H5SM/x+Vi/8flov/H5eL/x+Yi/8fmYr/H5qK/x6biv8enIn/Hp2J/x+eif8fn4j/H6CI/x+hiP8foYf/H6KH/yCjhv8gpIb/IaWF/yGmhf8ip4X/IqiE/yOpg/8kqoP/JauC/yWsgv8mrYH/J62B/yiugP8pr3//KrB//yyxfv8tsn3/LrN8/y+0fP8xtXv/MrZ6/zS2ef81t3n/N7h4/zi5d/86unb/O7t1/z28dP8/vHP/QL1y/0K+cf9Ev3D/RsBv/0jBbv9KwW3/TMJs/07Da/9QxGr/UsVp/1TFaP9Wxmf/WMdl/1rIZP9cyGP/Xsli/2DKYP9jy1//Zcte/2fMXP9pzVv/bM1a/27OWP9wz1f/c9BW/3XQVP930VP/etFR/3zSUP9/007/gdNN/4TUS/+G1Un/idVI/4vWRv+O1kX/kNdD/5PXQf+V2ED/mNg+/5vZPP+d2Tv/oNo5/6LaN/+l2zb/qNs0/6rcMv+t3DD/sN0v/7LdLf+13iv/uN4p/7reKP+93yb/wN8l/8LfI//F4CH/yOAg/8rhH//N4R3/0OEc/9LiG//V4hr/2OIZ/9rjGf/d4xj/3+MY/+LkGP/l5Bn/5+QZ/+rlGv/s5Rv/7+Uc//HlHf/05h7/9uYg//jmIf/75yP//ecl/w==</script>
+<script type="text/plain" id="gv:cmap/jet">AACA/wAAhP8AAIn/AACN/wAAkv8AAJb/AACb/wAAn/8AAKT/AACo/wAArf8AALL/AAC2/wAAu/8AAL//AADE/wAAyP8AAM3/AADR/wAA1v8AANr/AADf/wAA4/8AAOj/AADt/wAA8f8AAPb/AAD6/wAA//8AAP//AAD//wAA//8AAP//AAT//wAI//8ADP//ABD//wAU//8AGP//ABz//wAg//8AJP//ACj//wAs//8AMP//ADT//wA4//8APP//AED//wBE//8ASP//AEz//wBQ//8AVP//AFj//wBc//8AYP//AGT//wBo//8AbP//AHD//wB0//8AeP//AHz//wCA//8AhP//AIj//wCM//8AkP//AJT//wCY//8AnP//AKD//wCk//8AqP//AKz//wCw//8AtP//ALj//wC8//8AwP//AMT//wDI//8AzP//AND//wDU//8A2P//ANz+/wDg+/8A5Pj/Auj0/wbs8f8J8O7/DPTr/w/45/8T/OT/Fv/h/xn/3v8c/9v/H//X/yP/1P8m/9H/Kf/O/yz/yv8w/8f/M//E/zb/wf85/77/PP+6/0D/t/9D/7T/Rv+x/0n/rf9N/6r/UP+n/1P/pP9W/6D/Wv+d/13/mv9g/5f/Y/+U/2b/kP9q/43/bf+K/3D/h/9z/4P/d/+A/3r/ff99/3r/gP93/4P/c/+H/3D/iv9t/43/av+Q/2b/lP9j/5f/YP+a/13/nf9a/6D/Vv+k/1P/p/9Q/6r/Tf+t/0n/sf9G/7T/Q/+3/0D/uv88/77/Of/B/zb/xP8z/8f/MP/K/yz/zv8p/9H/Jv/U/yP/1/8f/9v/HP/e/xn/4f8W/+T/E//n/w//6/8M/+7/Cf/x/Ab/9PgC//j1AP/78QD//u0A///qAP//5gD//+IA///eAP//2wD//9cA///TAP//0AD//8wA///IAP//xAD//8EA//+9AP//uQD//7YA//+yAP//rgD//6sA//+nAP//owD//58A//+cAP//mAD//5QA//+RAP//jQD//4kA//+GAP//ggD//34A//96AP//dwD//3MA//9vAP//bAD//2gA//9kAP//YAD//10A//9ZAP//VQD//1IA//9OAP//SgD//0cA//9DAP//PwD//zsA//84AP//NAD//zAA//8tAP//KQD//yUA//8iAP//HgD//xoA//8WAP//EwD/+g8A//YLAP/xCAD/7QQA/+gAAP/kAAD/3wAA/9oAAP/WAAD/0QAA/80AAP/IAAD/xAAA/78AAP+7AAD/tgAA/7IAAP+tAAD/qAAA/6QAAP+fAAD/mwAA/5YAAP+SAAD/jQAA/4kAAP+EAAD/gAAA/w==</script>
+<script type="text/plain" id="gv:cmap/Petrel">of///5/8/v+d+f3/m/b9/5nz/P+X8Pv/lu36/5Tq+v+S5/n/kOT4/47h9/+M3vf/itv2/4jY9f+G1fT/hNL0/4LP8/+Ay/L/f8jx/33F8f97wvD/eb/v/3e87v91ue7/c7bt/3Gz7P9vsOv/ba3q/2uq6v9qp+n/aKTo/2ah5/9knuf/Ypvm/2CY5f9eleT/XJLk/1qP4/9YjOL/Vonh/1SG4f9Tg+D/UYDf/0993v9Net7/S3fd/0l03P9Hcdv/RW7a/0Nr2v9BZ9n/P2TY/z5h1/88Xtf/OlvW/zhY1f82VdT/NFLU/zJP0/8wTNL/LknR/yxG0f8qQ9D/KEDP/yc9zv8lOs7/IzfN/yE0zP8fMcv/HS7L/xsryv8ZKMn/FyXI/xUix/8TH8f/EhzG/xAZxf8OFsT/DBPE/woQw/8IDcL/BgrB/wQHwf8CA8D/AAC//wQEuv8ICLP/DAyt/xERpv8VFaD/GRma/x4ek/8iIo3/JiaG/yoqgP8vL3r/MzNz/zc3bf88PGf/QEBg/0REWv9JSVP/TU1N/1JSUv9XV1f/XFxc/2FhYf9mZmb/a2tr/3BwcP91dXX/enp6/39/f/+EhIT/iYmJ/46Ojv+Tk5P/mJiY/52dnf+ioqL/p6en/6ysrP+xsbH/tra2/7u7u//AwMD/xcXF/8rKyv/Kycj/xsTA/8K/uP+9ubD/ubSo/7WvoP+xqpj/raSQ/6ifiP+kmoD/oJR4/5yPcP+Yimj/k4Vg/49/WP+LelD/h3VI/4NvQP9+ajj/emUw/3ZfKP9yWiD/blUY/2lQEP9lSgj/YUUA/2ZBAP9sPQD/cTkA/3Y2AP97MgD/gS4A/4YqAP+LJgD/kCIA/5YeAP+bGgD/oBcA/6UTAP+rDwD/sAsA/7UHAP+7AwD/vwAA/8ADAP/BBwD/wQoA/8INAP/DEAD/xBMA/8QWAP/FGQD/xhwA/8cfAP/HIgD/yCUA/8koAP/KKwD/yy4A/8sxAP/MNAD/zTcA/846AP/OPQD/z0AA/9BDAP/RRgD/0UkA/9JMAP/TTwD/1FIA/9RVAP/VWAD/1lsA/9deAP/XYQD/2GQA/9lnAP/aawD/2m4A/9txAP/cdAD/3XcA/956AP/efQD/34AA/+CDAP/hhgD/4YkA/+KMAP/jjwD/5JIA/+SVAP/lmAD/5psA/+eeAP/noQD/6KQA/+mnAP/qqgD/6q0A/+uwAP/sswD/7bYA/+65AP/uvAD/778A//DCAP/xxQD/8cgA//LLAP/zzwD/9NIA//TVAP/12AD/9tsA//feAP/34QD/+OQA//nnAP/66gD/+u0A//vwAP/88wD//fYA//35AP/+/AD///8A/w==</script>
+<script type="text/plain" id="gv:code">@eb1554ae6d189c4c102d2aa0.bin</script>
+<script>
+// The page of an exported file (geovox/export.py): the page code is the same as the served one;
+// here its requests (fetch, WebSocket) are answered from the data in the file, or in the files
+// it shares with other pages (geovox/output/shared.py).
+(() => {
+  const load = window.fetch.bind(window);
+  const loading = new Map();  // file -> its request, while it runs
+  const file = (name) => {
+    if (!loading.has(name)) {
+      const url = new URL(document.getElementById('gv:files').textContent + name, document.baseURI);
+      loading.set(name, load(url).then(async (response) => {
+        if (!response.ok) throw new Error(`${url.pathname}: ${response.status} ${response.statusText}`);
+        return new Uint8Array(await response.arrayBuffer());
+      }).finally(() => loading.delete(name)));
+    }
+    return loading.get(name);
+  };
+  // An entry of the page: base64, or several pieces of it and of files (@name).
+  const bytes = async (key) => {
+    const e = document.getElementById('gv:' + key);
+    if (!e) return null;
+    const pieces = await Promise.all(e.textContent.split(' ').map((piece) => (piece[0] === '@' ? file(piece.slice(1))
+      : Uint8Array.from(atob(piece), (c) => c.charCodeAt(0)))));
+    const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of pieces) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  };
+  const notice = document.getElementById('notice');
+  let failed = false;
+  const fail = (error) => {
+    failed = true;
+    notice.hidden = false;
+    notice.textContent = location.protocol === 'file:' && document.getElementById('gv:files')
+      ? 'This page keeps its data in other files: open it from a web server.' : `Cannot show this page: ${error.message}`;
+  };
+  const inflate = async (b) => new Uint8Array(await new Response(
+    new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+
+  // The arrays of a geometry payload, see export.py `_Streams`: byte planes (lowest first) of the
+  // columns, either plain or as differences between rows; steps are scaled back to float32.
+  function unpack(b) {
+    const at0 = 4 + new DataView(b.buffer).getUint32(0, true);
+    const streams = JSON.parse(new TextDecoder().decode(b.subarray(4, at0)));
+    const out = new Uint8Array(streams.reduce((n, s) => n + (s.raw ?? s.rows * s.cols * 4), 0));
+    let from = at0, to = 0;
+    for (const { raw, rows, cols, width, lo, step, delta } of streams) {
+      if (raw !== undefined) {
+        out.set(b.subarray(from, from + raw), to);
+        from += raw;
+        to += raw;
+        continue;
+      }
+      const count = rows * cols, mask = width === 4 ? -1 : 2 ** (8 * width) - 1;
+      const ints = new Uint32Array(count), floats = step && new Float32Array(ints.buffer);
+      for (let c = 0, i = from; c < cols; c++) {
+        for (let r = 0, v = 0; r < rows; r++, i++) {
+          let d = 0;
+          for (let w = width - 1; w >= 0; w--) d = (d << 8) | b[i + w * count];
+          v = delta ? (v + d) & mask : d;
+          if (floats) floats[r * cols + c] = lo[c] + v * step[c];
+          else ints[r * cols + c] = v;
+        }
+      }
+      out.set(new Uint8Array(ints.buffer), to);
+      from += count * width;
+      to += count * 4;
+    }
+    return out;
+  }
+
+  const reply = (b) => (b ? new Response(b) : new Response('', { status: 404 }));
+  window.fetch = async (input) => {
+    if (/^(data|blob):/.test(input)) return load(input);  // made by the page itself, e.g. an image to save
+    const { pathname, searchParams: query } = new URL(input);
+    const [, kind, name, offset] = pathname.match(/\/(cmap|geometry)\/([^/]+)(?:\/(\d+))?$/) ?? [];
+    if (kind === 'cmap') return reply(await bytes(`cmap/${decodeURIComponent(name)}`));
+    if (kind === 'geometry') {
+      const packed = await bytes(`geometry/${decodeURIComponent(name)}${query.has('layer') ? `/${query.get('layer')}` : ''}`);
+      return reply(packed && unpack(await inflate(packed)).subarray(+offset));
+    }
+    return reply(pathname.endsWith('/preview') ? await bytes(`preview/${query.get('name')}`) : null);
+  };
+
+  // a binary frame with some fields of its header set
+  function relabel(b, fields) {
+    const n = new DataView(b.buffer).getUint32(0, true);
+    const head = new TextEncoder().encode(JSON.stringify(
+      { ...JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))), ...fields }));
+    const size = Math.ceil((4 + head.length) / 8) * 8;
+    const out = new Uint8Array(size + b.length - 4 - n).fill(32);
+    new DataView(out.buffer).setUint32(0, size - 4, true);
+    out.set(head, 4);
+    out.set(b.subarray(4 + n), size);
+    return out.buffer;
+  }
+
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      setTimeout(async () => {
+        this.onopen();
+        this.onmessage({ data: document.getElementById('gv:init').textContent });
+        for (let i = 0, b; (b = await bytes(`lut/${i}`)); i++) this.onmessage({ data: b.buffer });
+      });
+    }
+
+    send(text) {
+      const { type, axis, index, slot = axis, req } = JSON.parse(text);
+      if (type !== 'slice') return;
+      bytes(`slice/${axis}/${index}`).then((frame) => {
+        if (failed) notice.hidden = !(failed = false);  // it works again
+        if (frame) this.onmessage({ data: relabel(frame, { slot, req }) });
+      }).catch(fail);
+    }
+  };
+
+  // A page opened from disk cannot import files: its modules are in the file too, as blobs
+  // under the names an import map gives them.
+  (async () => {
+    const code = JSON.parse(new TextDecoder().decode(await inflate(await bytes('code'))));
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports: Object.fromEntries(Object.entries(code).map(([name, source]) =>
+      [name, URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))])) });
+    document.head.append(map);
+    await import('geovox/app.js');
+  })().catch(fail);
+})();
+</script>
+</body>
+</html>
